@@ -188,3 +188,63 @@ suite "IDEA 风格编辑器核心规范与 Tree-sitter 引擎测试":
     check "  const msg = \"你好世界\";" in res.text
     check stepRuneRight("你好", 0) == 3
     check stepRuneLeft("你好", 3) == 0
+
+  test "光标紧贴 { 扩选时过滤跨界半截行与单字符标点节点":
+    let tsEngine = newTreeSitterEngine()
+    defer: tsEngine.destroy()
+
+    let tsMeta = getLanguageMeta(langTypeScript)
+    let fmtFn = proc(txt: string, sels: openArray[SelectionRange]): TextEditResult =
+      formatDocumentForLanguage(langTypeScript, txt, sels)
+
+    let code = "export class OrderRenderer {\n  render() {\n    return 1\n  }\n}\n"
+    let openBrace = code.find('{')
+    let closeBrace = code.rfind('}')
+
+    # 1. 光标位于 { 右侧：export class OrderRenderer {|
+    var state = initEditorState(code, tsMeta, createDefaultKeymapConfig())
+    state.selections = @[collapsed(openBrace + 1)]
+    let aAfter = tsEngine.analyze(state.text, tsMeta.id, state.selections[0])
+    check state.executeEditorCommand(cidExpandSelection, false, aAfter, fmtFn, 400)
+    # 首次扩选应命中 {} 内部内容，而非半截标题行 "export class OrderRenderer {"
+    let firstSel = state.text[state.selections[0].anchor ..< state.selections[0].active]
+    check firstSel == "\n  render() {\n    return 1\n  }\n"
+    # 再次扩选应包含 { ... } 块
+    let aAfter2 = tsEngine.analyze(state.text, tsMeta.id, state.selections[0])
+    check state.executeEditorCommand(cidExpandSelection, false, aAfter2, fmtFn, 401)
+    let secondSel = state.text[state.selections[0].anchor ..< state.selections[0].active]
+    check secondSel == code[openBrace .. closeBrace]
+
+    # 2. 光标位于 { 左侧：export class OrderRenderer |{
+    state.selections = @[collapsed(openBrace)]
+    let aBefore = tsEngine.analyze(state.text, tsMeta.id, state.selections[0])
+    check state.executeEditorCommand(cidExpandSelection, false, aBefore, fmtFn, 402)
+    # 跳过单字符匿名节点 "{"，直接选中 { ... } 块
+    let beforeSel = state.text[state.selections[0].anchor ..< state.selections[0].active]
+    check beforeSel == code[openBrace .. closeBrace]
+
+    # 3. 光标位于尾括号行左侧 }| 与右侧 }|（过滤单字符 } 行）
+    state.selections = @[collapsed(closeBrace)]
+    let aCloseLeft = tsEngine.analyze(state.text, tsMeta.id, state.selections[0])
+    check state.executeEditorCommand(cidExpandSelection, false, aCloseLeft, fmtFn, 403)
+    check state.text[state.selections[0].anchor ..< state.selections[0].active] == "\n  render() {\n    return 1\n  }\n"
+    let aCloseLeft2 = tsEngine.analyze(state.text, tsMeta.id, state.selections[0])
+    check state.executeEditorCommand(cidExpandSelection, false, aCloseLeft2, fmtFn, 404)
+    check state.text[state.selections[0].anchor ..< state.selections[0].active] == code[openBrace .. closeBrace]
+
+    state.selections = @[collapsed(closeBrace + 1)]
+    let aCloseRight = tsEngine.analyze(state.text, tsMeta.id, state.selections[0])
+    check state.executeEditorCommand(cidExpandSelection, false, aCloseRight, fmtFn, 405)
+    check state.text[state.selections[0].anchor ..< state.selections[0].active] == code[openBrace .. closeBrace]
+
+    # 4. 纯文本无 AST 兜底仍保留 词 -> 行 -> 段落 -> 全文 层次扩选
+    let plainMeta = getLanguageMeta(langPlainText)
+    var pState = initEditorState("hello world\nsecond line\n\nnext para", plainMeta, createDefaultKeymapConfig())
+    pState.selections = @[collapsed(1)]
+    let emptyA = AnalysisSnapshot(cursorNodeType: "plain_text")
+    check pState.executeEditorCommand(cidExpandSelection, false, emptyA, fmtFn, 410)
+    check pState.text[pState.selections[0].anchor ..< pState.selections[0].active] == "hello"
+    check pState.executeEditorCommand(cidExpandSelection, false, emptyA, fmtFn, 411)
+    check pState.text[pState.selections[0].anchor ..< pState.selections[0].active] == "hello world"
+    check pState.executeEditorCommand(cidExpandSelection, false, emptyA, fmtFn, 412)
+    check pState.text[pState.selections[0].anchor ..< pState.selections[0].active] == "hello world\nsecond line"

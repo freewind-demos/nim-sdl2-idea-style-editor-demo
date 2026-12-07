@@ -330,7 +330,7 @@ proc collectOutlineRecursive(
   for i in 0'u32 ..< ts_node_child_count(node):
     collectOutlineRecursive(ts_node_child(node, i), text, lang, depth, items)
 
-# 沿目标字节区间向上追溯祖先 AST 节点，提取逐级扩选作用域
+# 沿目标字节区间向上追溯祖先 AST 节点，提取逐级扩选作用域（跳过孤立的单字符匿名标点叶节点）
 proc collectAstScopes(root: TSNode, orderedSel: TextRange): seq[TextRange] =
   result = @[]
   var cur = ts_node_descendant_for_byte_range(root, uint32(orderedSel.start), uint32(orderedSel.`end`))
@@ -338,7 +338,10 @@ proc collectAstScopes(root: TSNode, orderedSel: TextRange): seq[TextRange] =
     let s = int(ts_node_start_byte(cur))
     let e = int(ts_node_end_byte(cur))
     if e > s:
-      result.add(TextRange(start: s, `end`: e))
+      # 跳过孤立的单字符匿名标点叶节点（如 { } ( ) [ ]），避免光标紧贴括号时被单字符节点抢占扩选
+      let isSingleAnonPunct = (not ts_node_is_named(cur)) and (e - s == 1)
+      if not isSingleAnonPunct:
+        result.add(TextRange(start: s, `end`: e))
     cur = ts_node_parent(cur)
 
 # 对外暴露的主分析入口：解析语法树并返回高亮、Outline、AST 作用域、非代码区间与光标节点类型

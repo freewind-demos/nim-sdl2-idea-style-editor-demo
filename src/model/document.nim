@@ -958,8 +958,22 @@ proc collectBracketPairRanges(source: string, nonCodeRanges: openArray[TextRange
             result.add(TextRange(start: openStart + 1, `end`: i))
           break
 
-# 收集纯文本层次候选范围（词 -> 去缩进行 -> 整行 -> 段落 -> 全文）
-proc collectTextHierarchyRanges(text: string, selection: SelectionRange): seq[TextRange] =
+# 判断文本行/段落候选区间是否与任意结构化区间（AST 节点或配对括号）发生跨边界部分重叠
+proc crossesStructuralBoundary(candidate: TextRange, structuralRanges: openArray[TextRange]): bool =
+  for sr in structuralRanges:
+    let s = sr.start
+    let e = sr.`end`
+    if (s >= candidate.start and s < candidate.`end` and e > candidate.`end`) or
+       (s < candidate.start and e > candidate.start and e <= candidate.`end`):
+      return true
+  false
+
+# 收集纯文本层次候选范围（词 -> 去缩进行 -> 整行 -> 段落 -> 全文），并过滤跨结构边界的半截行/段落
+proc collectTextHierarchyRanges(
+  text: string,
+  selection: SelectionRange,
+  structuralRanges: openArray[TextRange],
+): seq[TextRange] =
   result = @[]
   let ordered = toOrderedRange(selection, text.len)
   let w = wordRangeAt(ordered.start, text)
@@ -972,10 +986,14 @@ proc collectTextHierarchyRanges(text: string, selection: SelectionRange): seq[Te
     let lb = bounds[lc.line]
     let trimmedStart = lb.start + leadingIndentLength(text, lb)
     if trimmedStart < lb.`end`:
-      result.add(TextRange(start: trimmedStart, `end`: lb.`end`))
-    result.add(TextRange(start: lb.start, `end`: lb.`end`))
+      let trimmedRange = TextRange(start: trimmedStart, `end`: lb.`end`)
+      if not crossesStructuralBoundary(trimmedRange, structuralRanges):
+        result.add(trimmedRange)
+    let lineRange = TextRange(start: lb.start, `end`: lb.`end`)
+    if not crossesStructuralBoundary(lineRange, structuralRanges):
+      result.add(lineRange)
 
-  # 按空行边界提取段落范围
+  # 按空行边界提取段落范围（同样避开跨代码块边界的半截段落）
   var paraStart = lc.line
   while paraStart > 0:
     let b = bounds[paraStart - 1]
@@ -991,7 +1009,9 @@ proc collectTextHierarchyRanges(text: string, selection: SelectionRange): seq[Te
     else:
       break
   if paraEnd >= paraStart and paraStart < bounds.len and paraEnd < bounds.len:
-    result.add(TextRange(start: bounds[paraStart].start, `end`: bounds[paraEnd].`end`))
+    let paraRange = TextRange(start: bounds[paraStart].start, `end`: bounds[paraEnd].`end`)
+    if not crossesStructuralBoundary(paraRange, structuralRanges):
+      result.add(paraRange)
 
   if text.len > 0:
     result.add(TextRange(start: 0, `end`: text.len))
@@ -1004,9 +1024,12 @@ proc computeExpandedSelection*(
   astScopes: openArray[TextRange],
 ): SelectionRange =
   let ordered = toOrderedRange(selection, text.len)
-  var candidates = collectTextHierarchyRanges(text, selection)
-  candidates.add(collectBracketPairRanges(text, nonCodeRanges))
-  candidates.add(astScopes)
+  let bracketRanges = collectBracketPairRanges(text, nonCodeRanges)
+  var structuralRanges = bracketRanges
+  structuralRanges.add(astScopes)
+
+  var candidates = collectTextHierarchyRanges(text, selection, structuralRanges)
+  candidates.add(structuralRanges)
 
   let curLen = ordered.`end` - ordered.start
   var best = none(TextRange)
