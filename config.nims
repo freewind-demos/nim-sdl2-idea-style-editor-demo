@@ -7,6 +7,11 @@ import std/[os, strutils]
 switch("mm", "orc")
 switch("threads", "on")
 
+# 直接链接本机 Homebrew / 系统路径下的 SDL2 动态库，避免 macOS dlopen 找不到 libSDL2.dylib
+when defined(macosx):
+  switch("dynlibOverride", "libSDL2.dylib")
+  switch("passL", "-L/usr/local/lib -L/opt/homebrew/lib -lSDL2 -Wl,-rpath,/usr/local/lib -Wl,-rpath,/opt/homebrew/lib")
+
 # 自动搜索用户主目录 ~/.nimble/pkgs2/ 下的 sdl2 包路径并添加到模块搜索路径
 let pkgsDir = getHomeDir() / ".nimble" / "pkgs2"
 if dirExists(pkgsDir):
