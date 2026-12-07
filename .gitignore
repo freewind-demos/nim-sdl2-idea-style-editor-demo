@@ -1,0 +1,5 @@
+bin/
+nimcache/
+.DS_Store
+*.o
+keymap.json
