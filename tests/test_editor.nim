@@ -265,3 +265,37 @@ suite "IDEA 风格编辑器核心规范与 Tree-sitter 引擎测试":
     check reloaded.selectionModifier == some(kmAlt)
     check reloaded.bindings[cidOpenFind].code == "KeyK"
     removeFile(tmpCfgPath)
+
+  test "无选区按行复制：单光标带末尾换行、同行去重、跨行升序与空文档":
+    check extractSelectedText("alpha\nbeta\ngamma", @[collapsed(8)]) == "beta\n"
+    check extractSelectedText("alpha\nbeta", @[collapsed(1), collapsed(3)]) == "alpha\n"
+    check extractSelectedText("alpha\nbeta\ngamma", @[collapsed(8), collapsed(1)]) == "alpha\nbeta\n"
+    check extractSelectedText("", @[collapsed(0)]) == ""
+
+  test "有选区时复制按选区顺序拼接且混入折叠光标不参与":
+    let sels = @[SelectionRange(anchor: 0, active: 5), SelectionRange(anchor: 6, active: 10)]
+    check extractSelectedText("alpha\nbeta", sels) == "alpha\nbeta"
+    let mixed = @[SelectionRange(anchor: 0, active: 2), collapsed(4)]
+    check extractSelectedText("abcdef", mixed) == "ab"
+
+  test "无选区剪切整行可撤销并恢复光标":
+    let plainMeta = getLanguageMeta(langPlainText)
+    var state = initEditorState("alpha\nbeta\ngamma", plainMeta, createDefaultKeymapConfig())
+    state.selections = @[collapsed(8)]
+    let res = cutSelections(state.text, state.selections)
+    check res.clipboardText == "beta\n"
+    check res.edit.text == "alpha\ngamma"
+    state.commitTextEdit(res.edit.text, res.edit.selections, 100, "剪切整行")
+    check state.text == "alpha\ngamma"
+    check state.performUndo()
+    check state.text == "alpha\nbeta\ngamma"
+    check state.selections[0].active == 8
+
+  test "有选区剪切只删非空区间，折叠光标不额外退格":
+    let sels = @[SelectionRange(anchor: 0, active: 2), collapsed(4)]
+    let res = cutSelections("abcdef", sels)
+    check res.clipboardText == "ab"
+    check res.edit.text == "cdef"
+    check res.edit.selections.len == 2
+    check res.edit.selections[0].active == 0
+    check res.edit.selections[1].active == 2

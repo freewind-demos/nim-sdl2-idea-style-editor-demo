@@ -641,22 +641,22 @@ proc main() =
             dirty = true
             continue
           elif sc == SDL_SCANCODE_C:
-            let selText = extractSelectedText(state.text, state.selections)
-            if selText.len > 0:
-              discard setClipboardText(selText.cstring)
-              state.lastActionTitle = "复制"
-              dirty = true
+            # 无选区时 extractSelectedText 返回光标所在整行，因此不再按选区长度拦截
+            let clipboardText = extractSelectedText(state.text, state.selections)
+            discard setClipboardText(clipboardText.cstring)
+            state.lastActionTitle = "复制"
+            dirty = true
             continue
           elif sc == SDL_SCANCODE_X:
-            let selText = extractSelectedText(state.text, state.selections)
-            if selText.len > 0:
-              discard setClipboardText(selText.cstring)
-              let res = replaceSelections(state.text, state.selections, "")
-              state.commitTextEdit(res.text, res.selections, nowMs, "剪切")
-              analysis = tsEngine.analyze(state.text, state.language.id, state.selections[0])
-              state.syncDerivedState(analysis.outline)
-              viewport.ensureCaretVisible(state.text, state.selections[0].active, canvas.fontCode)
-              dirty = true
+            # 复制与剪切共用同一套剪贴板文本，剪切结果压入撤销历史
+            let res = cutSelections(state.text, state.selections)
+            discard setClipboardText(res.clipboardText.cstring)
+            let label = if hasNonEmptySelection(state.selections): "剪切" else: "剪切整行"
+            state.commitTextEdit(res.edit.text, res.edit.selections, nowMs, label)
+            analysis = tsEngine.analyze(state.text, state.language.id, state.selections[0])
+            state.syncDerivedState(analysis.outline)
+            viewport.ensureCaretVisible(state.text, state.selections[0].active, canvas.fontCode)
+            dirty = true
             continue
           elif sc == SDL_SCANCODE_V:
             let clip = readClipboard().replace("\r\n", "\n")

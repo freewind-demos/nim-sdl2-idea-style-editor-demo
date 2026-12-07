@@ -101,6 +101,11 @@ type
     text*: string
     selections*: seq[SelectionRange]
 
+  # 剪贴板操作返回值：待写入系统剪贴板的文本 + 编辑结果
+  ClipboardEditResult* = object
+    clipboardText*: string
+    edit*: TextEditResult
+
   # 语法高亮 token 类别
   TokenKind* = enum
     tkPlain

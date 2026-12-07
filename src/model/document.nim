@@ -459,15 +459,32 @@ proc insertNewline*(text: string, selections: openArray[SelectionRange]): TextEd
 proc indentSelections*(text: string, selections: openArray[SelectionRange]): TextEditResult =
   replaceSelections(text, selections, "  ")
 
-# 提取选中内容拼接文本（用于复制/剪切）
+# 判断是否存在非空选区
+proc hasNonEmptySelection*(selections: openArray[SelectionRange]): bool =
+  for sel in selections:
+    if sel.anchor != sel.active:
+      return true
+  result = false
+
+# 提取剪贴板文本：有非空选区时按选区顺序拼接；全部折叠时按 IDEA 惯例复制整行
 proc extractSelectedText*(text: string, selections: openArray[SelectionRange]): string =
   let norm = normalizeSelections(selections, text.len)
+  if hasNonEmptySelection(norm):
+    var parts: seq[string] = @[]
+    for sel in norm:
+      let r = toOrderedRange(sel, text.len)
+      if r.`end` > r.start:
+        parts.add(text[r.start ..< r.`end`])
+    return parts.join("\n")
+  # 完全空文档没有可复制的行内容
+  if text.len == 0:
+    return ""
+  # 无选区时按行号升序去重复制整行，每行都带末尾换行
+  let lines = text.split('\n')
   var parts: seq[string] = @[]
-  for sel in norm:
-    let r = toOrderedRange(sel, text.len)
-    if r.`end` > r.start:
-      parts.add(text[r.start ..< r.`end`])
-  parts.join("\n")
+  for lineIdx in uniqueSelectedLines(text, norm):
+    parts.add(lines[lineIdx])
+  parts.join("\n") & "\n"
 
 # MARK: - 行编辑（真实更新文本与多光标）
 
@@ -494,6 +511,28 @@ proc deleteLines*(text: string, selections: openArray[SelectionRange]): TextEdit
     nextSels.add(collapsed(offsetAt(adjustedLine, primaryCol, newText)))
 
   TextEditResult(text: newText, selections: normalizeSelections(nextSels, newText.len))
+
+# 剪切：剪贴板文本与复制共用同一套规则；全部折叠时删整行，有选区时只删非空区间
+proc cutSelections*(text: string, selections: openArray[SelectionRange]): ClipboardEditResult =
+  let clipboardText = extractSelectedText(text, selections)
+  let norm = normalizeSelections(selections, text.len)
+  if not hasNonEmptySelection(norm):
+    return ClipboardEditResult(clipboardText: clipboardText, edit: deleteLines(text, norm))
+  # 有选区时顺序拼接保留片段，折叠光标仅随前面的删除左移，不做额外退格
+  var newText = ""
+  var cursor = 0
+  var nextSels: seq[SelectionRange] = @[]
+  for sel in norm:
+    let r = toOrderedRange(sel, text.len)
+    let start = max(r.start, cursor)
+    newText.add(text[cursor ..< start])
+    nextSels.add(collapsed(newText.len))
+    cursor = max(cursor, r.`end`)
+  newText.add(text[cursor ..< text.len])
+  ClipboardEditResult(
+    clipboardText: clipboardText,
+    edit: TextEditResult(text: newText, selections: normalizeSelections(nextSels, newText.len)),
+  )
 
 # 复制当前行到下方（Cmd+D）
 proc duplicateLines*(text: string, selections: openArray[SelectionRange]): TextEditResult =
