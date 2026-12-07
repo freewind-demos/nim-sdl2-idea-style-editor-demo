@@ -487,13 +487,30 @@ proc formatKeyBinding*(b: KeyBinding): string =
   parts.add(b.keyLabel)
   parts
 
-# 默认配置文件路径（位于用户应用配置目录下）
-proc keymapConfigPath*(): string =
-  getHomeDir() / ".config" / "nim-idea-style-editor-demo" / "keymap.json"
+# 编译期推导仓库根目录兜底路径（src/model/keymap.nim 向上三级）
+const COMPILE_REPO_ROOT = currentSourcePath().parentDir().parentDir().parentDir()
 
-# 将快捷键配置保存到本地 JSON 文件
-proc saveKeymapConfig*(cfg: KeymapConfig) =
-  let path = keymapConfigPath()
+# 查找当前仓库根目录（优先从可执行文件向上定位 .git / config.nims，其次回落编译期路径或当前目录）
+proc findRepoRoot*(): string =
+  var dir = getAppDir()
+  while dir.len > 0:
+    if dirExists(dir / ".git") or fileExists(dir / "config.nims"):
+      return dir
+    let parent = parentDir(dir)
+    if parent == dir:
+      break
+    dir = parent
+  if dirExists(COMPILE_REPO_ROOT / ".git") or fileExists(COMPILE_REPO_ROOT / "config.nims"):
+    return COMPILE_REPO_ROOT
+  getCurrentDir()
+
+# 默认配置文件路径（直接存放在当前仓库根目录下的 keymap.json）
+proc keymapConfigPath*(): string =
+  findRepoRoot() / "keymap.json"
+
+# 将快捷键配置保存到本地 JSON 文件（支持传入自定义路径以便单元测试隔离）
+proc saveKeymapConfig*(cfg: KeymapConfig, customPath = "") =
+  let path = if customPath.len > 0: customPath else: keymapConfigPath()
   createDir(parentDir(path))
   var bindingsNode = newJObject()
   for spec in COMMAND_SPECS:
@@ -523,9 +540,9 @@ proc parseModifier(s: string): Option[KeyModifier] =
   else: none(KeyModifier)
 
 # 从本地 JSON 文件加载快捷键配置，缺失或损坏时回退默认配置
-proc loadKeymapConfig*(): KeymapConfig =
+proc loadKeymapConfig*(customPath = ""): KeymapConfig =
   result = createDefaultKeymapConfig()
-  let path = keymapConfigPath()
+  let path = if customPath.len > 0: customPath else: keymapConfigPath()
   if not fileExists(path):
     return
   try:

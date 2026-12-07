@@ -27,7 +27,7 @@ nim c -d:release -o:bin/nim-idea-editor src/main.nim
 
 ## 注意事项
 
-- 快捷键绑定会自动持久化到 `~/.config/nim-idea-style-editor-demo/keymap.json`，在右侧面板点击任意快捷键徽章即可进入实时录制模式，按 `Esc` 取消录制，按 `Backspace` 解除绑定。
+- 快捷键绑定会自动持久化到仓库根目录下的 `./keymap.json`（已加入 `.gitignore`），在右侧面板点击任意快捷键徽章即可进入实时录制模式，按 `Esc` 取消录制，按 `Backspace` 解除绑定。
 - 切换到 `Plain Text` 纯文本模式后，编辑器会根据能力端口自动隐藏注释、格式化与大纲相关命令，不再拦截 `⌘/`、`⌥⌘L`、`⌘F12`、`⌃↑`、`⌃↓`。
 - 仓库内 `vendor/tree-sitter/` 已内嵌精简版 Tree-sitter C 运行时与 TypeScript / Python / Go / Markdown 语法解析器源码，无需额外拉取外部动态库即可静态编译。
 

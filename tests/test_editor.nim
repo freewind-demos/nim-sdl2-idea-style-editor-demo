@@ -1,7 +1,7 @@
 # tests/test_editor.nim
 # 核心逻辑单元测试套件：覆盖 33 条命令元数据、按键匹配优先级、语言能力裁剪、Tree-sitter AST 分析、多光标与可逆状态栈
 
-import std/[options, strutils, tables, unittest]
+import std/[options, os, strutils, tables, unittest]
 import ../src/model/[types, keymap, document, history]
 import ../src/lang/[analyzer, formatter, samples]
 
@@ -248,3 +248,20 @@ suite "IDEA 风格编辑器核心规范与 Tree-sitter 引擎测试":
     check pState.text[pState.selections[0].anchor ..< pState.selections[0].active] == "hello world"
     check pState.executeEditorCommand(cidExpandSelection, false, emptyA, fmtFn, 412)
     check pState.text[pState.selections[0].anchor ..< pState.selections[0].active] == "hello world\nsecond line"
+
+  test "快捷键配置文件定位到仓库根目录 keymap.json 且支持持久化读写":
+    let cfgPath = keymapConfigPath()
+    check extractFilename(cfgPath) == "keymap.json"
+    check fileExists(parentDir(cfgPath) / "config.nims")
+
+    let tmpCfgPath = getTempDir() / "nim_idea_test_keymap.json"
+    if fileExists(tmpCfgPath):
+      removeFile(tmpCfgPath)
+    var cfg = createDefaultKeymapConfig()
+    cfg.selectionModifier = some(kmAlt)
+    cfg.bindings[cidOpenFind] = kb("KeyK", "K", [kmMeta])
+    saveKeymapConfig(cfg, tmpCfgPath)
+    let reloaded = loadKeymapConfig(tmpCfgPath)
+    check reloaded.selectionModifier == some(kmAlt)
+    check reloaded.bindings[cidOpenFind].code == "KeyK"
+    removeFile(tmpCfgPath)
