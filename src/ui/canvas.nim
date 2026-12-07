@@ -44,7 +44,10 @@ type
 
 const
   kCFStringEncodingUTF8 = 0x08000100'u32
-  kCGBitmapByteOrder32Host = 1'u32 shl 12
+  # macOS CoreGraphics: 32Little = 2 << 12 (0x2000), 32Big = 4 << 12 (0x4000)
+  kCGBitmapByteOrder32Host =
+    when system.cpuEndian == littleEndian: 2'u32 shl 12
+    else: 4'u32 shl 12
   kCGImageAlphaPremultipliedFirst = 2'u32
 
 # 导入 CoreFoundation / CoreGraphics / CoreText 底层函数
